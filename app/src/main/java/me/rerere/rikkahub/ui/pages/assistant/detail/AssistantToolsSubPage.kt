@@ -257,6 +257,24 @@ fun AssistantToolsSubPage(
                     )
                 }
             )
+
+            SettingGroupItem(
+                title = "Recurring Tasks",
+                subtitle = "Let the AI schedule repeating tasks and reminders that fire periodically",
+                trailing = {
+                    HapticSwitch(
+                        checked = assistant.localTools.contains(LocalToolOption.RecurringTasks),
+                        onCheckedChange = { enabled ->
+                            val newLocalTools = if (enabled) {
+                                assistant.localTools + LocalToolOption.RecurringTasks
+                            } else {
+                                assistant.localTools - LocalToolOption.RecurringTasks
+                            }
+                            onUpdate(assistant.copy(localTools = newLocalTools))
+                        }
+                    )
+                }
+            )
         }
 
         // ═══════════════════════════════════════════════════════════════════

@@ -47,6 +47,7 @@ import androidx.navigation.NavHostController
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
@@ -227,6 +228,13 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         subtitle = stringResource(R.string.setting_page_mcp_desc),
                         icon = { Icon(Icons.Rounded.Code, null, modifier = Modifier.size(20.dp)) },
                         onClick = { navController.navigate(Screen.SettingMcp) }
+                    )
+
+                    SettingGroupItem(
+                        title = "Recurring Tasks",
+                        subtitle = "View and manage AI-scheduled recurring tasks",
+                        icon = { Icon(Icons.Rounded.Autorenew, null, modifier = Modifier.size(20.dp)) },
+                        onClick = { navController.navigate(Screen.RecurringTasks) }
                     )
 
                     SettingGroupItem(

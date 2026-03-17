@@ -27,6 +27,8 @@ import me.rerere.ai.core.ToolApprovalMode
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.TtsFilterMode
 import me.rerere.rikkahub.data.datastore.getSelectedTTSProvider
+import me.rerere.rikkahub.data.db.entity.RecurringTaskEntity
+import me.rerere.rikkahub.data.repository.RecurringTaskRepository
 import me.rerere.rikkahub.utils.stripMarkdown
 import me.rerere.tts.controller.TtsController
 import me.rerere.tts.provider.TTSManager
@@ -53,6 +55,10 @@ sealed class LocalToolOption {
     @Serializable
     @SerialName("character_questions")
     data object AskUser : LocalToolOption()
+
+    @Serializable
+    @SerialName("recurring_tasks")
+    data object RecurringTasks : LocalToolOption()
 }
 
 object LocalToolOptionListSerializer :
@@ -83,6 +89,7 @@ class LocalTools(
     private val context: Context,
     private val settingsStore: SettingsStore,
     private val ttsManager: TTSManager,
+    private val recurringTaskRepository: RecurringTaskRepository? = null,
 ) {
     val askUserTool by lazy {
         Tool(
@@ -700,6 +707,154 @@ class LocalTools(
         return result
     }
     
+    fun getRecurringTaskTools(assistantId: Uuid, conversationId: Uuid): List<Tool> {
+        val repo = recurringTaskRepository ?: return emptyList()
+        return listOf(
+            Tool(
+                name = "schedule_recurring_task",
+                description = "Create a recurring task that will fire periodically. The AI will generate a contextual notification each time it fires. Use this for reminders, check-ins, periodic summaries, or any repeating action.",
+                parameters = {
+                    InputSchema.Obj(
+                        properties = buildJsonObject {
+                            put("label", buildJsonObject {
+                                put("type", "string")
+                                put("description", "Short human-readable name for the task (e.g. 'Daily water reminder')")
+                            })
+                            put("description", buildJsonObject {
+                                put("type", "string")
+                                put("description", "Detailed description of what the task should do each time it fires. This will be used as context for the AI-generated notification message.")
+                            })
+                            put("interval_minutes", buildJsonObject {
+                                put("type", "integer")
+                                put("description", "How often the task should repeat, in minutes (e.g. 60 = hourly, 1440 = daily, 10080 = weekly)")
+                            })
+                            put("max_runs", buildJsonObject {
+                                put("type", "integer")
+                                put("description", "Maximum number of times to run (0 = unlimited, default 0)")
+                            })
+                        },
+                        required = listOf("label", "description", "interval_minutes")
+                    )
+                },
+                execute = { args ->
+                    val label = args.jsonObject["label"]?.jsonPrimitive?.contentOrNull
+                    val description = args.jsonObject["description"]?.jsonPrimitive?.contentOrNull
+                    val intervalMinutes = args.jsonObject["interval_minutes"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()?.coerceAtLeast(1L)
+                    val maxRuns = args.jsonObject["max_runs"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                    if (label == null || description == null || intervalMinutes == null) {
+                        buildJsonObject { put("error", "missing required fields: label, description, interval_minutes") }
+                    } else {
+                        val now = System.currentTimeMillis()
+                        val task = RecurringTaskEntity(
+                            id = Uuid.random().toString(),
+                            assistantId = assistantId.toString(),
+                            conversationId = conversationId.toString(),
+                            label = label,
+                            description = description,
+                            intervalMinutes = intervalMinutes,
+                            nextRunAtMillis = now + intervalMinutes * 60_000L,
+                            isEnabled = true,
+                            createdAtMillis = now,
+                            maxRuns = maxRuns,
+                        )
+                        kotlinx.coroutines.runBlocking { repo.upsert(task) }
+                        buildJsonObject {
+                            put("status", "created")
+                            put("task_id", task.id)
+                            put("label", label)
+                            put("interval_minutes", intervalMinutes)
+                            put("next_run_at", java.time.Instant.ofEpochMilli(task.nextRunAtMillis).toString())
+                        }
+                    }
+                }
+            ),
+            Tool(
+                name = "cancel_recurring_task",
+                description = "Cancel (disable) a recurring task by its ID. Use list_recurring_tasks to find the task ID.",
+                parameters = {
+                    InputSchema.Obj(
+                        properties = buildJsonObject {
+                            put("task_id", buildJsonObject {
+                                put("type", "string")
+                                put("description", "The task ID to cancel")
+                            })
+                        },
+                        required = listOf("task_id")
+                    )
+                },
+                execute = { args ->
+                    val taskId = args.jsonObject["task_id"]?.jsonPrimitive?.contentOrNull
+                    if (taskId == null) {
+                        buildJsonObject { put("error", "missing task_id") }
+                    } else {
+                        kotlinx.coroutines.runBlocking { repo.disableById(taskId) }
+                        buildJsonObject {
+                            put("status", "cancelled")
+                            put("task_id", taskId)
+                        }
+                    }
+                }
+            ),
+            Tool(
+                name = "list_recurring_tasks",
+                description = "List all recurring tasks for the current assistant, including their status and next scheduled run time.",
+                parameters = {
+                    InputSchema.Obj(
+                        properties = buildJsonObject {},
+                        required = emptyList()
+                    )
+                },
+                execute = { _ ->
+                    val tasks = kotlinx.coroutines.runBlocking { repo.getAll() }
+                        .filter { it.assistantId == assistantId.toString() }
+                    buildJsonObject {
+                        put("tasks", kotlinx.serialization.json.JsonArray(tasks.map { task ->
+                            buildJsonObject {
+                                put("task_id", task.id)
+                                put("label", task.label)
+                                put("description", task.description)
+                                put("interval_minutes", task.intervalMinutes)
+                                put("is_enabled", task.isEnabled)
+                                put("run_count", task.runCount)
+                                put("max_runs", task.maxRuns)
+                                put("next_run_at", java.time.Instant.ofEpochMilli(task.nextRunAtMillis).toString())
+                                put("last_run_at", if (task.lastRunAtMillis > 0) java.time.Instant.ofEpochMilli(task.lastRunAtMillis).toString() else "never")
+                            }
+                        }))
+                        put("total", tasks.size)
+                    }
+                }
+            ),
+            Tool(
+                name = "delete_recurring_task",
+                description = "Permanently delete a recurring task by its ID.",
+                parameters = {
+                    InputSchema.Obj(
+                        properties = buildJsonObject {
+                            put("task_id", buildJsonObject {
+                                put("type", "string")
+                                put("description", "The task ID to delete")
+                            })
+                        },
+                        required = listOf("task_id")
+                    )
+                },
+                execute = { args ->
+                    val taskId = args.jsonObject["task_id"]?.jsonPrimitive?.contentOrNull
+                    if (taskId == null) {
+                        buildJsonObject { put("error", "missing task_id") }
+                    } else {
+                        kotlinx.coroutines.runBlocking { repo.deleteById(taskId) }
+                        buildJsonObject {
+                            put("status", "deleted")
+                            put("task_id", taskId)
+                        }
+                    }
+                }
+            ),
+        )
+    }
+
     /**
      * Get all enabled local tools for the conversation.
      * @param userImageUrls Image URLs from the most recent user message (for Python auto-import)
@@ -721,6 +876,9 @@ class LocalTools(
         }
         if (options.contains(LocalToolOption.AskUser)) {
             tools.add(askUserTool)
+        }
+        if (options.contains(LocalToolOption.RecurringTasks)) {
+            tools.addAll(getRecurringTaskTools(assistantId, conversationId))
         }
         return tools
     }

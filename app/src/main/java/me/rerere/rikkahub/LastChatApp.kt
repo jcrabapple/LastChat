@@ -32,6 +32,10 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import me.rerere.rikkahub.service.MemoryConsolidationWorker
+import me.rerere.rikkahub.service.RECURRING_TASK_NOTIFICATION_CHANNEL_ID
+import me.rerere.rikkahub.service.RECURRING_TASK_WORK_INTERVAL_MINUTES
+import me.rerere.rikkahub.service.RECURRING_TASK_WORK_NAME
+import me.rerere.rikkahub.service.RecurringTaskWorker
 import me.rerere.rikkahub.service.SPONTANEOUS_NOTIFICATION_CHANNEL_ID
 import me.rerere.rikkahub.service.SPONTANEOUS_WORK_INTERVAL_MINUTES
 import me.rerere.rikkahub.service.SPONTANEOUS_WORK_NAME
@@ -78,6 +82,21 @@ class LastChatApp : Application() {
             setDefaultsAsync(R.xml.remote_config_defaults)
             fetchAndActivate()
         }
+
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            RECURRING_TASK_WORK_NAME,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<RecurringTaskWorker>(
+                RECURRING_TASK_WORK_INTERVAL_MINUTES,
+                TimeUnit.MINUTES
+            )
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .build()
+                )
+                .build()
+        )
 
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             SPONTANEOUS_WORK_NAME,
@@ -191,9 +210,18 @@ class LastChatApp : Application() {
             .setName(getString(R.string.notification_channel_spontaneous))
             .setVibrationEnabled(true)
             .build()
+        val recurringTaskChannel = NotificationChannelCompat
+            .Builder(
+                RECURRING_TASK_NOTIFICATION_CHANNEL_ID,
+                NotificationManagerCompat.IMPORTANCE_DEFAULT
+            )
+            .setName(getString(R.string.notification_channel_recurring_tasks))
+            .setVibrationEnabled(true)
+            .build()
         notificationManager.createNotificationChannel(chatCompletedChannel)
         notificationManager.createNotificationChannel(webServerChannel)
         notificationManager.createNotificationChannel(spontaneousChannel)
+        notificationManager.createNotificationChannel(recurringTaskChannel)
     }
 
     override fun onTerminate() {

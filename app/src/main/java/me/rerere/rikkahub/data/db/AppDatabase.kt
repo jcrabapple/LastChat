@@ -17,6 +17,7 @@ import me.rerere.rikkahub.data.db.dao.ConversationDAO
 import me.rerere.rikkahub.data.db.dao.DailyActivityDAO
 import me.rerere.rikkahub.data.db.dao.EmbeddingCacheDAO
 import me.rerere.rikkahub.data.db.dao.GenMediaDAO
+import me.rerere.rikkahub.data.db.dao.RecurringTaskDAO
 import me.rerere.rikkahub.data.db.dao.UsageStatsDAO
 import me.rerere.rikkahub.data.db.dao.MemoryDAO
 import me.rerere.rikkahub.data.db.entity.ChatEpisodeEntity
@@ -25,6 +26,7 @@ import me.rerere.rikkahub.data.db.entity.DailyActivityEntity
 import me.rerere.rikkahub.data.db.entity.EmbeddingCacheEntity
 import me.rerere.rikkahub.data.db.entity.GenMediaEntity
 import me.rerere.rikkahub.data.db.entity.MemoryEntity
+import me.rerere.rikkahub.data.db.entity.RecurringTaskEntity
 import me.rerere.rikkahub.data.db.entity.UsageStatsEntity
 import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.utils.JsonInstant
@@ -38,8 +40,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 @Database(
-    entities = [ConversationEntity::class, MemoryEntity::class, GenMediaEntity::class, ChatEpisodeEntity::class, EmbeddingCacheEntity::class, DailyActivityEntity::class, UsageStatsEntity::class],
-    version = 24,
+    entities = [ConversationEntity::class, MemoryEntity::class, GenMediaEntity::class, ChatEpisodeEntity::class, EmbeddingCacheEntity::class, DailyActivityEntity::class, UsageStatsEntity::class, RecurringTaskEntity::class],
+    version = 25,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -61,6 +63,7 @@ import kotlinx.serialization.json.put
         AutoMigration(from = 21, to = 22), // Adds DailyActivityEntity table for persistent streak tracking
         // 22->23 is manual migration (MIGRATION_22_23)
         // 23->24 is manual migration (MIGRATION_23_24) - adds usage_stats table
+        // 24->25 is manual migration (MIGRATION_24_25) - adds recurring_tasks table
     ]
 )
 @TypeConverters(TokenUsageConverter::class)
@@ -78,6 +81,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun dailyActivityDao(): DailyActivityDAO
 
     abstract fun usageStatsDao(): UsageStatsDAO
+
+    abstract fun recurringTaskDao(): RecurringTaskDAO
 
     companion object {
         const val TAG = "AppDatabase"
@@ -335,6 +340,29 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("UPDATE usage_stats SET total_messages = COALESCE((SELECT SUM(message_count) FROM daily_activity), 0) WHERE id = 1")
                 
                 Log.i(TAG, "migrate: migrate from 23 to 24 success")
+            }
+        }
+
+        val MIGRATION_24_25 = object : Migration(24, 25) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                Log.i(TAG, "migrate: start migrate from 24 to 25")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `recurring_tasks` (
+                        `id` TEXT NOT NULL PRIMARY KEY,
+                        `assistant_id` TEXT NOT NULL,
+                        `conversation_id` TEXT NOT NULL,
+                        `label` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `interval_minutes` INTEGER NOT NULL,
+                        `next_run_at_millis` INTEGER NOT NULL,
+                        `is_enabled` INTEGER NOT NULL DEFAULT 1,
+                        `created_at_millis` INTEGER NOT NULL,
+                        `last_run_at_millis` INTEGER NOT NULL DEFAULT 0,
+                        `run_count` INTEGER NOT NULL DEFAULT 0,
+                        `max_runs` INTEGER NOT NULL DEFAULT 0
+                    )
+                """.trimIndent())
+                Log.i(TAG, "migrate: migrate from 24 to 25 success")
             }
         }
     }

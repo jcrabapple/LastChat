@@ -731,6 +731,7 @@
     <string name="setting_page_web_server_error">Web server error</string>
     <string name="notification_channel_web_server">Web server</string>
     <string name="notification_channel_spontaneous">Assistant updates</string>
+    <string name="notification_channel_recurring_tasks">Recurring tasks</string>
     <string name="notification_web_server_title">LastChat web server</string>
     <string name="notification_web_server_starting">Starting local browser access…</string>
     <string name="notification_web_server_stopping">Turning off local browser access…</string>

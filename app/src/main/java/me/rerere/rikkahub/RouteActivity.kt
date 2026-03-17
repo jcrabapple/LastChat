@@ -90,6 +90,7 @@ import me.rerere.rikkahub.ui.pages.share.handler.ShareHandlerPage
 import me.rerere.rikkahub.ui.pages.webview.WebViewPage
 import me.rerere.rikkahub.ui.pages.setting.SettingAndroidIntegrationPage
 import me.rerere.rikkahub.ui.pages.setting.SettingUICustomizationPage
+import me.rerere.rikkahub.ui.pages.recurringtasks.RecurringTasksPage
 import me.rerere.rikkahub.ui.pages.setting.SettingFontsPage
 import me.rerere.rikkahub.share.ResolvedSharePayload
 import me.rerere.rikkahub.share.readResolvedSharePayload
@@ -845,6 +846,10 @@ class RouteActivity : ComponentActivity() {
                         SettingFontsPage()
                     }
 
+                    composable<Screen.RecurringTasks> {
+                        RecurringTasksPage()
+                    }
+
                 }
                 // Toast host must be last so it renders on top of all content
                 AppToasterHost(state = toastState)
@@ -947,5 +952,8 @@ sealed interface Screen {
 
     @Serializable
     data object SettingFonts : Screen
+
+    @Serializable
+    data object RecurringTasks : Screen
 
 }
